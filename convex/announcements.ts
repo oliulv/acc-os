@@ -45,6 +45,7 @@ export const send = mutation({
     title: v.string(),
     body: v.string(),
     appUrl: v.optional(v.string()),
+    section: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const admin = await requireAdminWithPermission(ctx, args.cohortId, 'send_announcements')
@@ -76,6 +77,7 @@ export const send = mutation({
       sentByUserId: admin._id,
       sentAt: new Date().toISOString(),
       recipientCount: founderCount,
+      section: args.section || undefined,
     })
 
     // Schedule SMS notification

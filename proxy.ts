@@ -1,4 +1,5 @@
 import { clerkMiddleware, createRouteMatcher } from '@clerk/nextjs/server'
+import type { NextRequest } from 'next/server'
 import { NextResponse } from 'next/server'
 
 // Public routes that don't require authentication
@@ -12,7 +13,7 @@ const isPublicRoute = createRouteMatcher([
   '/tracker.js', // Tracker script is public
 ])
 
-export default clerkMiddleware(async (auth, req) => {
+const authenticatedProxy = clerkMiddleware(async (auth, req) => {
   if (!isPublicRoute(req)) {
     const { userId } = await auth()
 
@@ -34,4 +35,20 @@ export const config = {
     // Always run for API routes
     '/(api|trpc)(.*)',
   ],
+}
+
+export default function proxy(req: NextRequest, event: Parameters<typeof authenticatedProxy>[1]) {
+  if (process.env.NEXT_PUBLIC_DEMO_MODE === 'true') {
+    const { pathname } = req.nextUrl
+    // No backend in demo mode: API routes and analytics are disabled, and
+    // sign-in is replaced by the demo persona picker.
+    if (pathname.startsWith('/api/') || pathname.startsWith('/ingest/')) {
+      return NextResponse.json({ error: 'API calls are disabled in demo mode' }, { status: 503 })
+    }
+    if (pathname === '/' || pathname.startsWith('/login') || pathname.startsWith('/sign-')) {
+      return NextResponse.redirect(new URL('/demo', req.url))
+    }
+    return NextResponse.next()
+  }
+  return authenticatedProxy(req, event)
 }

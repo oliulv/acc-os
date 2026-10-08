@@ -185,7 +185,7 @@ export const create = mutation({
     const cohort = await ctx.db.get(startup.cohortId)
     const approvedMilestones = milestones
       .filter((m) => m.status === 'approved')
-      .reduce((sum, m) => sum + m.amount, 0)
+      .reduce((sum, m) => sum + (m.awardedAmount ?? m.amount), 0)
     const adjustmentTotals = sumAdjustments(adjustments)
     const invoiceTotals = computeInvoiceFundingTotals(existingInvoices)
     const available = computeStartupFunding({

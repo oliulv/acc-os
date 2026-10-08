@@ -114,3 +114,19 @@ CI runs all tests automatically on every PR and push to main.
 - **Client**: `logClientError()` from `lib/logging.ts`
 - **Server**: `logServerInfo()`, `logServerWarn()`, `logServerError()` from `lib/logging.ts`
 - **Convex**: Automatic via custom function wrappers — logs success and slow executions
+
+## Offline UI demo
+
+Run `npm run dev:demo` and open http://localhost:3000 (or the port printed by Next.js).
+No Clerk, Convex, or analytics credentials are required. Demo mode serves a standalone
+founder portal at all application routes and blocks API/analytics endpoints. It uses
+sample data and simulated submission delays, with changes persisted in browser localStorage.
+Use **Reset sample data** in the sidebar to start over.
+
+Available interactions include milestone submissions, invoice creation/search, event
+registration, integration connection toggles, perk claims, weekly updates, and profile
+settings. Integrations and submissions are simulated; resources contain sample guidance.
+The admin and authentication workflows are not replicated in this founder demo.
+
+For a production demo build, use `npm run build:demo` then `npm run start:demo`.
+The normal development/build scripts continue to use the live services.

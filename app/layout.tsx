@@ -3,6 +3,7 @@ import { Geist, Geist_Mono, Source_Serif_4 } from 'next/font/google'
 import { ClerkProvider } from '@clerk/nextjs'
 import { ConvexClientProvider } from '@/components/providers/ConvexClientProvider'
 import { AnalyticsProvider } from '@/components/providers/AnalyticsProvider'
+import { DemoProvider } from '@/components/providers/DemoProvider'
 import './globals.css'
 
 const geistSans = Geist({
@@ -32,6 +33,18 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode
 }>) {
+  if (process.env.NEXT_PUBLIC_DEMO_MODE === 'true') {
+    return (
+      <html lang="en">
+        <body
+          className={`${geistSans.variable} ${geistMono.variable} ${sourceSerif.variable} antialiased`}
+        >
+          <DemoProvider>{children}</DemoProvider>
+        </body>
+      </html>
+    )
+  }
+
   return (
     <ClerkProvider signInUrl="/login">
       <ConvexClientProvider>

@@ -20,6 +20,7 @@ import {
   Trophy,
   Flame,
   Github,
+  Lock,
 } from 'lucide-react'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
@@ -29,6 +30,9 @@ import Link from 'next/link'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from 'sonner'
 import type { Id } from '@/convex/_generated/dataModel'
+import { DemoDayCountdown } from '@/components/programme/demo-day-countdown'
+import { CheckInCard } from '@/components/programme/check-in-card'
+import { MilestoneDeadline } from '@/components/programme/milestone-deadline'
 
 export default function FounderDashboard() {
   const user = useQuery(api.users.current)
@@ -43,6 +47,7 @@ export default function FounderDashboard() {
   const leaderboardData = useQuery(api.leaderboard.computeLeaderboardForFounder)
   const currentWeeklyUpdate = useQuery(api.weeklyUpdates.getCurrent)
   const updateStreak = useQuery(api.weeklyUpdates.getCurrentStreak, {})
+  const programme = useQuery(api.programme.overview)
   const registerEvent = useMutation(api.cohortEvents.register)
   const [isRegistering, setIsRegistering] = useState(false)
 
@@ -96,12 +101,18 @@ export default function FounderDashboard() {
   const unlockedPctRounded = Math.round(unlockedPct)
   const pendingInvoices = invoicesData?.pendingCount ?? 0
 
+  // Open milestones first (oldest unlock = most urgent), then the next locked one.
   const upcomingMilestones = (milestones ?? [])
-    .filter((m) => m.status === 'waiting' || m.status === 'submitted')
+    .filter(
+      (m) => m.status === 'waiting' || m.status === 'submitted' || m.status === 'changes_requested'
+    )
     .sort((a, b) => {
-      if (a.dueDate && b.dueDate) return a.dueDate.localeCompare(b.dueDate)
-      if (a.dueDate) return -1
-      if (b.dueDate) return 1
+      if (a.isUnlocked !== b.isUnlocked) return a.isUnlocked ? -1 : 1
+      const aDue = a.dueAt ?? a.dueDate
+      const bDue = b.dueAt ?? b.dueDate
+      if (aDue && bDue) return aDue.localeCompare(bDue)
+      if (aDue) return -1
+      if (bDue) return 1
       return a.sortOrder - b.sortOrder
     })
     .slice(0, 3)
@@ -163,6 +174,16 @@ export default function FounderDashboard() {
           {startup?.startup?.name ?? 'your startup'} is tracking.
         </p>
       </div>
+
+      {programme?.demoDayAt && (
+        <DemoDayCountdown
+          demoDayAt={programme.demoDayAt}
+          currentWeek={programme.currentWeek}
+          totalWorkshops={programme.totalWorkshops}
+        />
+      )}
+
+      <CheckInCard />
 
       <div className="grid gap-4 md:grid-cols-2">
         <Card className="flex flex-col">
@@ -265,6 +286,8 @@ export default function FounderDashboard() {
                       <div className="flex-shrink-0">
                         {m.status === 'submitted' ? (
                           <Clock className="h-4 w-4 text-amber-600" />
+                        ) : !m.isUnlocked ? (
+                          <Lock className="h-4 w-4 text-muted-foreground" />
                         ) : (
                           <Send className="h-4 w-4 text-muted-foreground" />
                         )}
@@ -277,33 +300,26 @@ export default function FounderDashboard() {
                               Pending Review
                             </Badge>
                           )}
-                          {m.status === 'waiting' && (
+                          {m.status === 'changes_requested' && (
+                            <Badge variant="warning" className="shrink-0 text-[10px] px-1.5 py-0">
+                              Returned
+                            </Badge>
+                          )}
+                          {m.status === 'waiting' && m.isUnlocked && (
                             <Badge variant="secondary" className="shrink-0 text-[10px] px-1.5 py-0">
                               Waiting
                             </Badge>
                           )}
                         </div>
-                        <p className="text-xs text-muted-foreground">
-                          {m.dueDate && (
-                            <>
-                              Due{' '}
-                              {new Date(m.dueDate).toLocaleDateString('en-GB', {
-                                day: 'numeric',
-                                month: 'short',
-                              })}
-                              {' · '}
-                            </>
-                          )}
-                          {'\u00A3'}
-                          {m.amount.toLocaleString('en-GB')}
-                        </p>
+                        <MilestoneDeadline milestone={m} compact />
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
-                        {m.status === 'waiting' && (
-                          <Button size="sm" variant="outline" className="h-7 text-xs" asChild>
-                            <span>Submit</span>
-                          </Button>
-                        )}
+                        {(m.status === 'waiting' || m.status === 'changes_requested') &&
+                          m.isUnlocked && (
+                            <Button size="sm" variant="outline" className="h-7 text-xs" asChild>
+                              <span>Submit</span>
+                            </Button>
+                          )}
                         {m.status === 'submitted' && (
                           <Button size="sm" variant="outline" className="h-7 text-xs" asChild>
                             <span>View</span>

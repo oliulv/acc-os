@@ -126,7 +126,7 @@ async function computeStartupSummary(
   const invoiceTotals = computeInvoiceFundingTotals(invoices)
   const approvedMilestones = milestones
     .filter((milestone) => milestone.status === 'approved')
-    .reduce((sum, milestone) => sum + milestone.amount, 0)
+    .reduce((sum, milestone) => sum + (milestone.awardedAmount ?? milestone.amount), 0)
   const potential = milestones.reduce((sum, milestone) => sum + milestone.amount, 0)
 
   const funding = computeStartupFunding({
@@ -276,7 +276,7 @@ function buildDailySeries(input: {
       events.push({
         at: milestone.approvedAt ?? milestone._creationTime,
         kind: 'milestone_approved',
-        amount: milestone.amount,
+        amount: milestone.awardedAmount ?? milestone.amount,
       })
     }
   }

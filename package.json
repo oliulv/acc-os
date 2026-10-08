@@ -14,7 +14,10 @@
     "typecheck": "tsc --noEmit",
     "test": "bun test",
     "check": "bun run lint && bun run format:check && bun run typecheck && bun run test",
-    "clone:prod": "bun scripts/clone-prod-to-dev.ts"
+    "clone:prod": "bun scripts/clone-prod-to-dev.ts",
+    "dev:demo": "NEXT_PUBLIC_DEMO_MODE=true next dev",
+    "build:demo": "NEXT_PUBLIC_DEMO_MODE=true next build",
+    "start:demo": "NEXT_PUBLIC_DEMO_MODE=true next start"
   },
   "dependencies": {
     "@clerk/nextjs": "^6.38.1",

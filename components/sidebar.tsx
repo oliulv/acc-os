@@ -30,6 +30,8 @@ import {
   ClipboardList,
   BarChart3,
   Plug,
+  UserCheck,
+  GraduationCap,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
@@ -46,6 +48,8 @@ interface NavItem {
   href: string
   icon: string
   mobileOnly?: boolean
+  /** Short label shown beside the item, e.g. "New" when the section changed. */
+  badge?: string
 }
 
 interface SidebarProps {
@@ -76,6 +80,8 @@ const iconMap: Record<string, LucideIcon> = {
   ClipboardList,
   BarChart3,
   Plug,
+  UserCheck,
+  GraduationCap,
 }
 
 /**
@@ -263,6 +269,11 @@ function SidebarContent({
       >
         <Icon className="h-5 w-5 shrink-0" />
         {item.title}
+        {item.badge && (
+          <span className="ml-auto bg-amber-400 px-1.5 py-0.5 text-[10px] font-semibold uppercase leading-none tracking-wide text-black">
+            {item.badge}
+          </span>
+        )}
       </Link>
     )
   }

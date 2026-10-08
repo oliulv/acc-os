@@ -2,6 +2,7 @@ import { query, mutation } from './functions'
 import { internal } from './_generated/api'
 import { v } from 'convex/values'
 import { requireFounder } from './auth'
+import { categorizeStartup } from './lib/startupCategories'
 
 /**
  * Complete multi-step onboarding: personal info, startup profile, bank details.
@@ -39,6 +40,11 @@ export const complete = mutation({
         bankName: v.optional(v.string()),
       })
     ),
+    // Business-type answers (see lib/startupCategories.ts). Skipped when a
+    // co-founder already categorised the startup.
+    categoryAnswers: v.optional(v.record(v.string(), v.string())),
+    kickoffRegistered: v.optional(v.boolean()),
+    startupSchoolEnrolled: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const user = await requireFounder(ctx)
@@ -63,7 +69,20 @@ export const complete = mutation({
       linkedinUrl: args.founderInfo.linkedinUrl,
       xUrl: args.founderInfo.xUrl,
       onboardingStatus: 'completed',
+      kickoffRegisteredAt: args.kickoffRegistered
+        ? new Date().toISOString()
+        : founderProfile.kickoffRegisteredAt,
+      startupSchoolEnrolledAt: args.startupSchoolEnrolled
+        ? new Date().toISOString()
+        : founderProfile.startupSchoolEnrolledAt,
     })
+
+    if (args.categoryAnswers) {
+      await ctx.db.patch(founderProfile.startupId, {
+        categoryAnswers: args.categoryAnswers,
+        businessCategory: categorizeStartup(args.categoryAnswers),
+      })
+    }
 
     // Sync name/email to users table for founder-only users.
     // Admin/super_admin users get their email synced from Clerk via ensureUser(),
@@ -165,11 +184,19 @@ export const startupProfileStatus = query({
       .query('founderProfiles')
       .withIndex('by_userId', (q) => q.eq('userId', user._id))
       .first()
-    if (!founderProfile) return { hasStartupProfile: false }
+    if (!founderProfile)
+      return {
+        hasStartupProfile: false,
+        hasCategory: false,
+        kickoffLumaUrl: null,
+        startupSchoolUrl: 'https://www.startupschool.org',
+      }
     const profile = await ctx.db
       .query('startupProfiles')
       .withIndex('by_startupId', (q) => q.eq('startupId', founderProfile.startupId))
       .first()
+    const startup = await ctx.db.get(founderProfile.startupId)
+    const cohort = startup ? await ctx.db.get(startup.cohortId) : null
     return {
       hasStartupProfile: !!(
         profile?.oneLiner &&
@@ -177,6 +204,9 @@ export const startupProfileStatus = query({
         profile?.industry &&
         profile?.location
       ),
+      hasCategory: !!startup?.businessCategory,
+      kickoffLumaUrl: cohort?.kickoffLumaUrl ?? null,
+      startupSchoolUrl: cohort?.startupSchoolUrl ?? 'https://www.startupschool.org',
     }
   },
 })

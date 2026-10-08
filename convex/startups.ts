@@ -126,6 +126,10 @@ export const create = mutation({
         sortOrder: i,
         requireLink: template.requireLink,
         requireFile: template.requireFile,
+        workshopEventId: template.workshopEventId,
+        weekNumber: template.weekNumber,
+        unlocksAt: template.unlocksAt,
+        decays: template.decays,
       })
     }
 
