@@ -43,6 +43,10 @@ import {
   categorizeStartup,
 } from '@/convex/lib/startupCategories'
 
+// In the offline demo, form checks are off so you can click Next without
+// filling in the fields.
+const IS_DEMO = process.env.NEXT_PUBLIC_DEMO_MODE === 'true'
+
 type OnboardingStep = 'personal' | 'startup' | 'category' | 'programme' | 'bank'
 
 /** Map snake_case form fields to camelCase for Convex. */
@@ -108,7 +112,7 @@ export default function OnboardingPage() {
 
   // Forms for each step
   const personalForm = useForm<FounderPersonalInfoFormData>({
-    resolver: zodResolver(founderPersonalInfoSchema),
+    resolver: IS_DEMO ? undefined : zodResolver(founderPersonalInfoSchema),
     defaultValues: {
       address_line1: '',
       address_line2: '',
@@ -123,7 +127,7 @@ export default function OnboardingPage() {
   })
 
   const startupForm = useForm<StartupProfileFormData>({
-    resolver: zodResolver(startupProfileSchema),
+    resolver: IS_DEMO ? undefined : zodResolver(startupProfileSchema),
     defaultValues: {
       one_liner: '',
       description: '',
@@ -137,7 +141,7 @@ export default function OnboardingPage() {
   })
 
   const bankForm = useForm<BankDetailsFormData>({
-    resolver: zodResolver(bankDetailsSchema),
+    resolver: IS_DEMO ? undefined : zodResolver(bankDetailsSchema),
     defaultValues: {
       account_holder_name: '',
       sort_code: '',
@@ -184,7 +188,7 @@ export default function OnboardingPage() {
   }
 
   function handleCategoryNext() {
-    if (CATEGORY_QUESTIONS.some((q) => !categoryAnswers[q.id])) {
+    if (!IS_DEMO && CATEGORY_QUESTIONS.some((q) => !categoryAnswers[q.id])) {
       setError('Please answer every question so we can measure you fairly')
       return
     }
@@ -235,7 +239,9 @@ export default function OnboardingPage() {
   }
 
   async function handleBankSubmit(data: BankDetailsFormData) {
-    await submitOnboarding(startupData ?? undefined, data)
+    // In the demo, empty bank fields count as "no bank details".
+    const bankIsEmpty = !data.account_holder_name && !data.sort_code && !data.account_number
+    await submitOnboarding(startupData ?? undefined, IS_DEMO && bankIsEmpty ? undefined : data)
   }
 
   function handleSkipBank() {
