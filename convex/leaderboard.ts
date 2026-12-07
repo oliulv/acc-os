@@ -18,8 +18,10 @@ import {
   type ScoreResult,
   type TypedDayCounts,
   type MergedCalendarWeek,
+  WEIGHTS,
 } from './lib/scoring'
 import { computeStreak } from './lib/streak'
+import { CATEGORY_METRIC_WEIGHTS } from './lib/startupCategories'
 
 // ── Score Breakdown Type ─────────────────────────────────────────────
 
@@ -47,10 +49,17 @@ export interface ScoreBreakdown {
   favoriteMultiplier: number
   updateStreak: number
   excludeFromMetrics: boolean
+  businessCategory?: Doc<'startups'>['businessCategory']
+  weights: Record<CategoryKey, number>
 }
 
 type Week = { start: Date; end: Date; weekOf: string }
 type WeekWindow = Week[]
+
+/** Business-category metric weights, falling back to the cohort default. */
+function weightsFor(startup: Doc<'startups'>): Record<CategoryKey, number> {
+  return startup.businessCategory ? CATEGORY_METRIC_WEIGHTS[startup.businessCategory] : WEIGHTS
+}
 
 // ── Raw-data fetch (DB-reading, per startup) ─────────────────────────
 
@@ -405,19 +414,22 @@ async function computeCohortLeaderboard(
 
   for (const entry of perStartup) {
     const favorites = entry.favorites.favorites
+    const weights = weightsFor(entry.startup)
     const current = computeLeaderboardScore(
       entry.currentAssembly.perCatRaw,
       entry.currentAssembly.perCatActive,
       currentMax,
       config,
-      favorites
+      favorites,
+      weights
     )
     const shifted = computeLeaderboardScore(
       entry.shiftedAssembly.perCatRaw,
       entry.shiftedAssembly.perCatActive,
       shiftedMax,
       config,
-      favorites
+      favorites,
+      weights
     )
     const id = String(entry.startup._id)
     currentScores.set(id, current.totalScore)
@@ -472,6 +484,8 @@ async function computeCohortLeaderboard(
       favoriteMultiplier: Math.round(current.favoriteMultiplier * 1000) / 1000,
       updateStreak: entry.currentAssembly.updateStreak,
       excludeFromMetrics: entry.startup.excludeFromMetrics === true,
+      businessCategory: entry.startup.businessCategory,
+      weights: weightsFor(entry.startup),
     }
 
     if (rank !== null) ranked.push(breakdown)

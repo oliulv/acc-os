@@ -35,10 +35,19 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { ChevronLeft, ChevronRight, Check, AlertCircle } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Check, AlertCircle, ExternalLink } from 'lucide-react'
 import { toast } from 'sonner'
+import {
+  CATEGORY_INFO,
+  CATEGORY_QUESTIONS,
+  categorizeStartup,
+} from '@/convex/lib/startupCategories'
 
-type OnboardingStep = 'personal' | 'startup' | 'bank'
+// In the offline demo, form checks are off so you can click Next without
+// filling in the fields.
+const IS_DEMO = process.env.NEXT_PUBLIC_DEMO_MODE === 'true'
+
+type OnboardingStep = 'personal' | 'startup' | 'category' | 'programme' | 'bank'
 
 /** Map snake_case form fields to camelCase for Convex. */
 function mapPersonalInfo(data: FounderPersonalInfoFormData) {
@@ -87,6 +96,9 @@ export default function OnboardingPage() {
   // Store completed step data
   const [personalData, setPersonalData] = useState<FounderPersonalInfoFormData | null>(null)
   const [startupData, setStartupData] = useState<StartupProfileFormData | null>(null)
+  const [categoryAnswers, setCategoryAnswers] = useState<Record<string, string>>({})
+  const [kickoffRegistered, setKickoffRegistered] = useState(false)
+  const [startupSchoolEnrolled, setStartupSchoolEnrolled] = useState(false)
 
   // Convex queries and mutations
   const bankStatusResult = useQuery(api.founderOnboarding.bankStatus)
@@ -95,11 +107,12 @@ export default function OnboardingPage() {
 
   const hasBankDetails = bankStatusResult?.hasBankDetails ?? null
   const hasStartupProfile = startupProfileResult?.hasStartupProfile ?? null
+  const hasCategory = startupProfileResult?.hasCategory ?? null
   const isCheckingBankStatus = bankStatusResult === undefined
 
   // Forms for each step
   const personalForm = useForm<FounderPersonalInfoFormData>({
-    resolver: zodResolver(founderPersonalInfoSchema),
+    resolver: IS_DEMO ? undefined : zodResolver(founderPersonalInfoSchema),
     defaultValues: {
       address_line1: '',
       address_line2: '',
@@ -114,7 +127,7 @@ export default function OnboardingPage() {
   })
 
   const startupForm = useForm<StartupProfileFormData>({
-    resolver: zodResolver(startupProfileSchema),
+    resolver: IS_DEMO ? undefined : zodResolver(startupProfileSchema),
     defaultValues: {
       one_liner: '',
       description: '',
@@ -128,7 +141,7 @@ export default function OnboardingPage() {
   })
 
   const bankForm = useForm<BankDetailsFormData>({
-    resolver: zodResolver(bankDetailsSchema),
+    resolver: IS_DEMO ? undefined : zodResolver(bankDetailsSchema),
     defaultValues: {
       account_holder_name: '',
       sort_code: '',
@@ -140,6 +153,8 @@ export default function OnboardingPage() {
   const steps: Array<{ key: OnboardingStep; title: string; description: string }> = [
     { key: 'personal', title: 'Personal Information', description: 'Tell us about yourself' },
     { key: 'startup', title: 'Startup Profile', description: 'Tell us about your startup' },
+    { key: 'category', title: 'Business Type', description: 'How we measure progress' },
+    { key: 'programme', title: 'Programme', description: 'Kickoff & Startup School' },
     { key: 'bank', title: 'Bank Details', description: 'Add your payment information' },
   ]
 
@@ -151,6 +166,7 @@ export default function OnboardingPage() {
     if (index === currentStepIndex) return 'current'
     // Startup step is pre-completed if another founder already filled it
     if (steps[index].key === 'startup' && hasStartupProfile === true) return 'completed'
+    if (steps[index].key === 'category' && hasCategory === true) return 'completed'
     // Bank step is pre-completed if startup already has bank details
     if (steps[index].key === 'bank' && hasBankDetails === true) return 'completed'
     return 'upcoming'
@@ -159,12 +175,8 @@ export default function OnboardingPage() {
   async function handlePersonalNext(data: FounderPersonalInfoFormData) {
     setPersonalData(data)
     if (hasStartupProfile === true) {
-      // Startup profile already filled — skip to bank or submit
-      if (hasBankDetails === true) {
-        await submitOnboarding(undefined, undefined, data)
-      } else {
-        setCurrentStep('bank')
-      }
+      // Startup profile already filled by a co-founder
+      setCurrentStep(hasCategory === true ? 'programme' : 'category')
     } else {
       setCurrentStep('startup')
     }
@@ -172,9 +184,22 @@ export default function OnboardingPage() {
 
   async function handleStartupNext(data: StartupProfileFormData) {
     setStartupData(data)
+    setCurrentStep(hasCategory === true ? 'programme' : 'category')
+  }
+
+  function handleCategoryNext() {
+    if (!IS_DEMO && CATEGORY_QUESTIONS.some((q) => !categoryAnswers[q.id])) {
+      setError('Please answer every question so we can measure you fairly')
+      return
+    }
+    setError(null)
+    setCurrentStep('programme')
+  }
+
+  async function handleProgrammeNext() {
     // Skip bank step if bank details already exist
     if (hasBankDetails === true) {
-      await submitOnboarding(data, undefined)
+      await submitOnboarding(startupData ?? undefined, undefined)
     } else {
       setCurrentStep('bank')
     }
@@ -182,10 +207,9 @@ export default function OnboardingPage() {
 
   async function submitOnboarding(
     startup: StartupProfileFormData | undefined,
-    bank: BankDetailsFormData | undefined,
-    personalOverride?: FounderPersonalInfoFormData
+    bank: BankDetailsFormData | undefined
   ) {
-    const personal = personalOverride ?? personalData
+    const personal = personalData
     if (!personal) {
       setError('Please complete all previous steps')
       return
@@ -199,6 +223,9 @@ export default function OnboardingPage() {
         founderInfo: mapPersonalInfo(personal),
         startupProfile: startup ? mapStartupProfile(startup) : undefined,
         bankDetails: bank ? mapBankDetails(bank) : undefined,
+        categoryAnswers: hasCategory === true ? undefined : categoryAnswers,
+        kickoffRegistered,
+        startupSchoolEnrolled,
       })
 
       toast.success('Onboarding completed!')
@@ -212,34 +239,39 @@ export default function OnboardingPage() {
   }
 
   async function handleBankSubmit(data: BankDetailsFormData) {
-    if (!startupData) {
-      setError('Please complete all previous steps')
-      return
-    }
-    await submitOnboarding(startupData, data)
+    // In the demo, empty bank fields count as "no bank details".
+    const bankIsEmpty = !data.account_holder_name && !data.sort_code && !data.account_number
+    await submitOnboarding(startupData ?? undefined, IS_DEMO && bankIsEmpty ? undefined : data)
   }
 
   function handleSkipBank() {
-    if (!startupData) {
-      setError('Please complete all previous steps')
-      return
-    }
     setShowBankSkipWarning(true)
   }
 
   async function confirmSkipBank() {
-    if (!startupData) return
     setShowBankSkipWarning(false)
-    await submitOnboarding(startupData, undefined)
+    await submitOnboarding(startupData ?? undefined, undefined)
   }
 
   function handleBack() {
-    if (currentStep === 'startup') {
-      setCurrentStep('personal')
-    } else if (currentStep === 'bank') {
-      setCurrentStep('startup')
+    setError(null)
+    // Walk back over steps a co-founder already completed.
+    const order: OnboardingStep[] = ['personal', 'startup', 'category', 'programme', 'bank']
+    let i = order.indexOf(currentStep) - 1
+    while (i > 0) {
+      const key = order[i]
+      if (key === 'startup' && hasStartupProfile === true) i--
+      else if (key === 'category' && hasCategory === true) i--
+      else break
     }
+    setCurrentStep(order[Math.max(0, i)])
   }
+
+  const previewCategory = CATEGORY_QUESTIONS.every((q) => categoryAnswers[q.id])
+    ? categorizeStartup(categoryAnswers)
+    : null
+  const kickoffLumaUrl = startupProfileResult?.kickoffLumaUrl ?? null
+  const startupSchoolUrl = startupProfileResult?.startupSchoolUrl ?? 'https://www.startupschool.org'
 
   return (
     <div className="py-6">
@@ -255,14 +287,14 @@ export default function OnboardingPage() {
         <div className="mb-12">
           <div className="relative flex items-start justify-between">
             {/* Connecting Lines Background */}
-            <div className="absolute top-5 left-[16.67%] right-[16.67%] h-0.5 bg-muted-foreground/20" />
+            <div className="absolute top-5 left-[10%] right-[10%] h-0.5 bg-muted-foreground/20" />
 
             {/* Completed Progress Line */}
             {currentStepIndex > 0 && (
               <div
-                className="absolute top-5 left-[16.67%] h-0.5 bg-primary transition-all duration-300"
+                className="absolute top-5 left-[10%] h-0.5 bg-primary transition-all duration-300"
                 style={{
-                  width: `${(currentStepIndex / (steps.length - 1)) * 66.66}%`,
+                  width: `${(currentStepIndex / (steps.length - 1)) * 80}%`,
                 }}
               />
             )}
@@ -299,7 +331,7 @@ export default function OnboardingPage() {
                   </div>
 
                   {/* Step Label */}
-                  <div className="mt-3 text-center max-w-[140px]">
+                  <div className="mt-3 text-center max-w-[120px]">
                     <div
                       className={`text-sm font-medium ${
                         isCompleted || isCurrent ? 'text-primary' : 'text-muted-foreground/50'
@@ -658,7 +690,169 @@ export default function OnboardingPage() {
           </Card>
         )}
 
-        {/* Step 3: Bank Details */}
+        {/* Step 3: Business Type */}
+        {currentStep === 'category' && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Business Type</CardTitle>
+              <CardDescription>
+                A few quick questions so the leaderboard judges you on the numbers that matter for
+                your type of business.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-6">
+              {CATEGORY_QUESTIONS.map((q, qi) => (
+                <div key={q.id} className="space-y-2">
+                  <p className="text-sm font-medium">
+                    {qi + 1}. {q.question}
+                  </p>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {q.options.map((option) => {
+                      const selected = categoryAnswers[q.id] === option.value
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          onClick={() =>
+                            setCategoryAnswers((a) => ({ ...a, [q.id]: option.value }))
+                          }
+                          className={`flex items-center gap-2 border px-3 py-2.5 text-left text-sm transition-colors ${
+                            selected
+                              ? 'border-primary bg-primary/10 text-primary'
+                              : 'hover:bg-muted/50'
+                          }`}
+                        >
+                          <span
+                            className={`flex h-4 w-4 shrink-0 items-center justify-center border ${
+                              selected ? 'border-primary bg-primary text-primary-foreground' : ''
+                            }`}
+                          >
+                            {selected && <Check className="h-3 w-3" />}
+                          </span>
+                          {option.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              ))}
+
+              {previewCategory && (
+                <div className="border bg-muted/40 p-4 text-sm">
+                  <p className="font-medium">
+                    You&apos;ll be measured as: {CATEGORY_INFO[previewCategory].label}
+                  </p>
+                  <p className="mt-1 text-muted-foreground">
+                    Leaderboard focus: {CATEGORY_INFO[previewCategory].metrics}. The programme team
+                    can adjust this if it doesn&apos;t fit.
+                  </p>
+                </div>
+              )}
+
+              <div className="flex gap-4">
+                <Button type="button" variant="outline" onClick={handleBack}>
+                  <ChevronLeft className="mr-2 h-4 w-4" />
+                  Back
+                </Button>
+                <Button type="button" onClick={handleCategoryNext}>
+                  Next
+                  <ChevronRight className="ml-2 h-4 w-4" />
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Step 4: Programme */}
+        {currentStep === 'programme' && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Programme</CardTitle>
+              <CardDescription>
+                Two quick sign-ups to finish your Check-In. You can also tick these off later from
+                your dashboard.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {[
+                {
+                  key: 'kickoff',
+                  title: 'Sign up for Kickoff Drinks',
+                  description: 'Register on Luma for the introduction drinks with your cohort.',
+                  href: kickoffLumaUrl,
+                  linkLabel: 'Open Luma',
+                  checked: kickoffRegistered,
+                  setChecked: setKickoffRegistered,
+                },
+                {
+                  key: 'startupSchool',
+                  title: 'Enrol in YC Startup School',
+                  description: 'The free YC course runs alongside the programme.',
+                  href: startupSchoolUrl,
+                  linkLabel: 'Open Startup School',
+                  checked: startupSchoolEnrolled,
+                  setChecked: setStartupSchoolEnrolled,
+                },
+              ].map((task) => (
+                <div
+                  key={task.key}
+                  className={`flex items-center gap-4 border px-4 py-3 ${task.checked ? 'border-green-200 bg-green-50/50' : ''}`}
+                >
+                  <button
+                    type="button"
+                    aria-label={`Mark ${task.title} as done`}
+                    onClick={() => task.setChecked(!task.checked)}
+                    className={`flex h-5 w-5 shrink-0 items-center justify-center border-2 ${
+                      task.checked
+                        ? 'border-primary bg-primary text-primary-foreground'
+                        : 'border-muted-foreground/40'
+                    }`}
+                  >
+                    {task.checked && <Check className="h-3.5 w-3.5" />}
+                  </button>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium">{task.title}</p>
+                    <p className="text-xs text-muted-foreground">{task.description}</p>
+                  </div>
+                  {task.href && (
+                    <Button variant="outline" size="sm" asChild>
+                      <a
+                        href={task.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => task.setChecked(true)}
+                        className="inline-flex items-center gap-1 whitespace-nowrap"
+                      >
+                        {task.linkLabel} <ExternalLink className="h-3 w-3" />
+                      </a>
+                    </Button>
+                  )}
+                </div>
+              ))}
+
+              <div className="flex gap-4 pt-2">
+                <Button type="button" variant="outline" onClick={handleBack}>
+                  <ChevronLeft className="mr-2 h-4 w-4" />
+                  Back
+                </Button>
+                <Button type="button" onClick={handleProgrammeNext} disabled={isSubmitting}>
+                  {hasBankDetails === true
+                    ? isSubmitting
+                      ? 'Completing...'
+                      : 'Complete Onboarding'
+                    : 'Next'}
+                  {hasBankDetails === true ? (
+                    !isSubmitting && <Check className="ml-2 h-4 w-4" />
+                  ) : (
+                    <ChevronRight className="ml-2 h-4 w-4" />
+                  )}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Step 5: Bank Details */}
         {currentStep === 'bank' && !isCheckingBankStatus && (
           <Card>
             <CardHeader>

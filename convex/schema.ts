@@ -1,11 +1,21 @@
 import { defineSchema, defineTable } from 'convex/server'
 import { v } from 'convex/values'
+import { businessCategoryValidator } from './lib/startupCategories'
 import {
   providerValidator,
   connectionProviderValidator,
   socialPlatformValidator,
   mrrMovementTypeValidator,
 } from './lib/providers'
+
+// Weekly programme scheduling shared by milestone templates and milestones.
+const milestoneScheduleFields = {
+  workshopEventId: v.optional(v.id('cohortEvents')),
+  weekNumber: v.optional(v.number()),
+  unlocksAt: v.optional(v.string()),
+  // false = no late decay (e.g. sales weeks). Undefined/true = decays.
+  decays: v.optional(v.boolean()),
+}
 
 export default defineSchema({
   // ── Users ──────────────────────────────────────────────────────────
@@ -32,6 +42,10 @@ export default defineSchema({
         normalizationPower: v.number(), // default 0.7, range 0.3–1.0
       })
     ),
+    // Programme settings shown to founders (countdown + onboarding check-in)
+    demoDayAt: v.optional(v.string()),
+    kickoffLumaUrl: v.optional(v.string()),
+    startupSchoolUrl: v.optional(v.string()),
   }).index('by_slug', ['slug']),
 
   // ── Admin ↔ Cohort assignments ────────────────────────────────────
@@ -76,6 +90,10 @@ export default defineSchema({
       v.literal('completed')
     ),
     excludeFromMetrics: v.optional(v.boolean()),
+    // Business category from the onboarding questions. Drives which metrics
+    // the leaderboard weights for this startup (see convex/lib/startupCategories.ts).
+    businessCategory: v.optional(businessCategoryValidator),
+    categoryAnswers: v.optional(v.record(v.string(), v.string())),
     // @deprecated — no longer written or read. Streak is now computed
     // live from weeklyUpdates via convex/lib/streak.ts. Left in the
     // schema so strict-validation does not reject existing rows that
@@ -115,6 +133,9 @@ export default defineSchema({
     linkedinUrl: v.optional(v.string()),
     xUrl: v.optional(v.string()),
     githubUsername: v.optional(v.string()),
+    // Programme check-in tasks completed outside the portal
+    kickoffRegisteredAt: v.optional(v.string()),
+    startupSchoolEnrolledAt: v.optional(v.string()),
     onboardingStatus: v.union(
       v.literal('pending'),
       v.literal('in_progress'),
@@ -144,6 +165,7 @@ export default defineSchema({
     isActive: v.boolean(),
     requireLink: v.optional(v.boolean()),
     requireFile: v.optional(v.boolean()),
+    ...milestoneScheduleFields,
   }).index('by_cohortId', ['cohortId']),
 
   // ── Milestones ────────────────────────────────────────────────────
@@ -172,6 +194,9 @@ export default defineSchema({
     // so the admin inbox can order and display "Submitted X" without an
     // N+1 join. Rewritten on every submit (initial and re-submissions).
     lastSubmittedAt: v.optional(v.number()),
+    ...milestoneScheduleFields,
+    // Value locked in at approval (amount × late-decay factor at last submission).
+    awardedAmount: v.optional(v.number()),
   })
     .index('by_startupId', ['startupId'])
     .index('by_milestoneTemplateId', ['milestoneTemplateId']),
@@ -462,7 +487,40 @@ export default defineSchema({
     lumaEmbedUrl: v.string(),
     sortOrder: v.number(),
     isActive: v.boolean(),
+    // Workshops unlock a milestone; attendance events (drinks, trips, Demo Day) don't.
+    kind: v.optional(v.union(v.literal('workshop'), v.literal('attendance'))),
+    weekNumber: v.optional(v.number()),
+    // Programme steer shown in Workshop Materials when the deck can't be shared.
+    materialsNote: v.optional(v.string()),
   }).index('by_cohortId', ['cohortId']),
+
+  // ── Workshop Attendance ───────────────────────────────────────
+  attendance: defineTable({
+    eventId: v.id('cohortEvents'),
+    userId: v.id('users'),
+    startupId: v.id('startups'),
+    checkedInAt: v.string(),
+    checkedInByUserId: v.id('users'),
+  })
+    .index('by_eventId', ['eventId'])
+    .index('by_userId', ['userId'])
+    .index('by_startupId', ['startupId'])
+    .index('by_eventId_userId', ['eventId', 'userId']),
+
+  // ── Alumni Directory ──────────────────────────────────────────
+  alumni: defineTable({
+    fullName: v.string(),
+    company: v.string(),
+    role: v.optional(v.string()),
+    cohortLabel: v.optional(v.string()),
+    year: v.optional(v.number()),
+    linkedinUrl: v.string(),
+    companyUrl: v.optional(v.string()),
+    description: v.optional(v.string()),
+    sector: v.optional(v.string()),
+    tags: v.optional(v.array(v.string())),
+    location: v.optional(v.string()),
+  }),
 
   // ── Perks (global, not per-cohort) ──────────────────────────────
   perks: defineTable({
@@ -583,7 +641,18 @@ export default defineSchema({
     sentByUserId: v.id('users'),
     sentAt: v.string(),
     recipientCount: v.number(),
+    // Portal section this announcement changes; founders see a "New" label there.
+    section: v.optional(v.string()),
   }).index('by_cohortId', ['cohortId']),
+
+  // ── Announcement Reads (banner + section labels) ─────────────
+  announcementReads: defineTable({
+    userId: v.id('users'),
+    announcementId: v.id('announcements'),
+    readAt: v.string(),
+  })
+    .index('by_userId', ['userId'])
+    .index('by_userId_announcementId', ['userId', 'announcementId']),
 
   // ── Notification Log ─────────────────────────────────────────
   notificationLog: defineTable({

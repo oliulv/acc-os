@@ -10,6 +10,16 @@ import { useWaitForUser } from '@/hooks/useWaitForUser'
 import { Settings } from 'lucide-react'
 import { UserButton } from '@clerk/nextjs'
 import { cn } from '@/lib/utils'
+import { FounderBanners } from '@/components/programme/founder-banners'
+
+type FounderNavItem = {
+  title: string
+  href: string
+  icon: string
+  mobileOnly?: boolean
+  badge?: string
+  section?: string
+}
 
 function FounderHeader() {
   const pathname = usePathname()
@@ -55,6 +65,11 @@ export default function FounderLayout({ children }: { children: React.ReactNode 
   const profileData = useQuery(api.founderProfile.get, hasFounderAccess ? undefined : 'skip')
   const onboardingIncomplete =
     profileData !== undefined && profileData?.founderProfile?.onboardingStatus !== 'completed'
+  const unread = useQuery(
+    api.programme.unreadAnnouncements,
+    hasFounderAccess && !onboardingIncomplete ? undefined : 'skip'
+  )
+  const changedSections = new Set(unread?.sections ?? [])
 
   useEffect(() => {
     if (isLoading) return
@@ -95,19 +110,47 @@ export default function FounderLayout({ children }: { children: React.ReactNode 
     return null
   }
 
-  const navItems = [
-    { title: 'Dashboard', href: '/founder/dashboard', icon: 'LayoutDashboard' },
-    { title: 'Leaderboard', href: '/founder/leaderboard', icon: 'Trophy' },
-    { title: 'Announcements', href: '/founder/announcements', icon: 'Megaphone' },
-    { title: 'Funding', href: '/founder/funding', icon: 'Target' },
-    { title: 'Analytics', href: '/founder/analytics', icon: 'TrendingUp' },
-    { title: 'Integrations', href: '/founder/integrations', icon: 'Plug' },
-    { title: 'Invoices', href: '/founder/invoices', icon: 'FileText' },
-    { title: 'Perks', href: '/founder/perks', icon: 'Gift' },
-    { title: 'Resources', href: '/founder/resources', icon: 'BookOpen' },
-    { title: 'Calendar', href: '/founder/calendar', icon: 'Calendar' },
-    { title: 'Settings', href: '/founder/settings', icon: 'Settings', mobileOnly: true },
-  ]
+  const navItems = (
+    [
+      { title: 'Dashboard', href: '/founder/dashboard', icon: 'LayoutDashboard' },
+      {
+        title: 'Leaderboard',
+        href: '/founder/leaderboard',
+        icon: 'Trophy',
+        section: 'leaderboard',
+      },
+      {
+        title: 'Announcements',
+        href: '/founder/announcements',
+        icon: 'Megaphone',
+        badge: unread && unread.unread.length > 0 ? String(unread.unread.length) : undefined,
+      },
+      { title: 'Funding', href: '/founder/funding', icon: 'Target', section: 'funding' },
+      { title: 'Analytics', href: '/founder/analytics', icon: 'TrendingUp', section: 'analytics' },
+      {
+        title: 'Integrations',
+        href: '/founder/integrations',
+        icon: 'Plug',
+        section: 'integrations',
+      },
+      { title: 'Invoices', href: '/founder/invoices', icon: 'FileText', section: 'invoices' },
+      {
+        title: 'Attendance',
+        href: '/founder/attendance',
+        icon: 'UserCheck',
+        section: 'attendance',
+      },
+      { title: 'Alumni', href: '/founder/alumni', icon: 'GraduationCap', section: 'alumni' },
+      { title: 'Perks', href: '/founder/perks', icon: 'Gift', section: 'perks' },
+      { title: 'Resources', href: '/founder/resources', icon: 'BookOpen', section: 'resources' },
+      { title: 'Calendar', href: '/founder/calendar', icon: 'Calendar', section: 'calendar' },
+      { title: 'Settings', href: '/founder/settings', icon: 'Settings', mobileOnly: true },
+    ] as FounderNavItem[]
+  ).map(({ section, ...item }: FounderNavItem) => ({
+    ...item,
+    // "New" marks sections an unread announcement says have changed.
+    badge: item.badge ?? (section && changedSections.has(section) ? 'New' : undefined),
+  }))
 
   return (
     <div className="fixed inset-0 overflow-hidden bg-background">
@@ -123,6 +166,7 @@ export default function FounderLayout({ children }: { children: React.ReactNode 
       <div className="flex h-full flex-col">
         <FounderHeader />
         <main className="min-h-0 flex-1 overflow-y-auto overscroll-y-none p-4 pt-16 lg:ml-56 lg:px-10 lg:py-8">
+          {!onboardingIncomplete && <FounderBanners />}
           {children}
         </main>
       </div>

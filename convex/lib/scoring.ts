@@ -287,13 +287,17 @@ export function computeFavoriteMultiplier(favorites: Array<{ daysAgo: number }>)
  * 28-day window, represented as `{ daysAgo: number }` so this function
  * stays free of time parsing. Caller computes daysAgo from each favorite's
  * weekOf. Out-of-window favorites are filtered here.
+ *
+ * `weights` defaults to the cohort-wide WEIGHTS; categorised startups pass
+ * their business category's weights so each is judged on relevant metrics.
  */
 export function computeLeaderboardScore(
   perCatRaw: Record<CategoryKey, number>,
   perCatActive: Record<CategoryKey, boolean>,
   maxInCohort: Record<CategoryKey, number>,
   config: ScoringConfig,
-  favorites: Array<{ daysAgo: number }>
+  favorites: Array<{ daysAgo: number }>,
+  weights: Record<CategoryKey, number> = WEIGHTS
 ): ScoreResult {
   const categories = {} as Record<CategoryKey, CategoryScore>
   let activeCount = 0
@@ -309,7 +313,7 @@ export function computeLeaderboardScore(
     let weighted = 0
     if (active) {
       activeCount++
-      weighted = normalized * WEIGHTS[key]
+      weighted = normalized * weights[key]
       baseScore += weighted
     }
 

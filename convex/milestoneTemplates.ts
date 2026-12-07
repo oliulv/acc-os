@@ -33,6 +33,10 @@ export const create = mutation({
     isActive: v.optional(v.boolean()),
     requireLink: v.optional(v.boolean()),
     requireFile: v.optional(v.boolean()),
+    workshopEventId: v.optional(v.id('cohortEvents')),
+    weekNumber: v.optional(v.number()),
+    unlocksAt: v.optional(v.string()),
+    decays: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     await requireAdminForCohort(ctx, args.cohortId)
@@ -55,6 +59,10 @@ export const create = mutation({
       isActive,
       requireLink: args.requireLink,
       requireFile: args.requireFile,
+      workshopEventId: args.workshopEventId,
+      weekNumber: args.weekNumber,
+      unlocksAt: args.unlocksAt,
+      decays: args.decays,
     })
 
     // If active, auto-create milestones for all existing startups in the cohort
@@ -81,6 +89,10 @@ export const create = mutation({
           sortOrder: milestones.length,
           requireLink: args.requireLink,
           requireFile: args.requireFile,
+          workshopEventId: args.workshopEventId,
+          weekNumber: args.weekNumber,
+          unlocksAt: args.unlocksAt,
+          decays: args.decays,
         })
       }
     }
@@ -102,6 +114,10 @@ export const update = mutation({
     isActive: v.optional(v.boolean()),
     requireLink: v.optional(v.boolean()),
     requireFile: v.optional(v.boolean()),
+    workshopEventId: v.optional(v.id('cohortEvents')),
+    weekNumber: v.optional(v.number()),
+    unlocksAt: v.optional(v.string()),
+    decays: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const { id, ...updates } = args
@@ -152,8 +168,32 @@ export const update = mutation({
             sortOrder: allMilestones.length,
             requireLink: updates.requireLink ?? template.requireLink,
             requireFile: updates.requireFile ?? template.requireFile,
+            workshopEventId: updates.workshopEventId ?? template.workshopEventId,
+            weekNumber: updates.weekNumber ?? template.weekNumber,
+            unlocksAt: updates.unlocksAt ?? template.unlocksAt,
+            decays: updates.decays ?? template.decays,
           })
         }
+      }
+    }
+
+    // Cascade schedule changes (unlock time, decay tag) to every linked milestone so
+    // the programme can fairly move a session. Approved values are already locked.
+    if (
+      updates.unlocksAt !== undefined ||
+      updates.decays !== undefined ||
+      updates.weekNumber !== undefined
+    ) {
+      const linked = await ctx.db
+        .query('milestones')
+        .withIndex('by_milestoneTemplateId', (q) => q.eq('milestoneTemplateId', id))
+        .collect()
+      for (const m of linked) {
+        const schedulePatch: Record<string, unknown> = {}
+        if (updates.unlocksAt !== undefined) schedulePatch.unlocksAt = updates.unlocksAt
+        if (updates.decays !== undefined) schedulePatch.decays = updates.decays
+        if (updates.weekNumber !== undefined) schedulePatch.weekNumber = updates.weekNumber
+        await ctx.db.patch(m._id, schedulePatch)
       }
     }
 

@@ -60,6 +60,9 @@ export const create = mutation({
     description: v.optional(v.string()),
     date: v.string(),
     lumaEmbedUrl: v.string(),
+    kind: v.optional(v.union(v.literal('workshop'), v.literal('attendance'))),
+    weekNumber: v.optional(v.number()),
+    materialsNote: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     await requireAdminForCohort(ctx, args.cohortId)
@@ -77,6 +80,9 @@ export const create = mutation({
       lumaEmbedUrl: args.lumaEmbedUrl,
       sortOrder: existing.length,
       isActive: true,
+      kind: args.kind,
+      weekNumber: args.weekNumber,
+      materialsNote: args.materialsNote,
     })
 
     // Notify founders about the new event
@@ -101,6 +107,9 @@ export const update = mutation({
     date: v.optional(v.string()),
     lumaEmbedUrl: v.optional(v.string()),
     isActive: v.optional(v.boolean()),
+    kind: v.optional(v.union(v.literal('workshop'), v.literal('attendance'))),
+    weekNumber: v.optional(v.number()),
+    materialsNote: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const { id, ...updates } = args

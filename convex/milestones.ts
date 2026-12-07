@@ -10,6 +10,7 @@ import {
   requireStartupAccess,
   getFounderStartupIds,
 } from './auth'
+import { isUnlocked, milestoneValueAt, withMilestoneSchedule } from './lib/milestoneValue'
 
 /**
  * List milestones for a startup (admin).
@@ -44,7 +45,10 @@ export const listForFounder = query({
       .withIndex('by_startupId', (q) => q.eq('startupId', startupIds[0]))
       .collect()
 
-    return milestones.sort((a, b) => b.sortOrder - a.sortOrder)
+    const now = Date.now()
+    return milestones
+      .sort((a, b) => b.sortOrder - a.sortOrder)
+      .map((m) => withMilestoneSchedule(m, now))
   },
 })
 
@@ -61,7 +65,7 @@ export const getForFounder = query({
     if (!milestone) return null
     if (!startupIds.includes(milestone.startupId)) return null
 
-    return milestone
+    return withMilestoneSchedule(milestone, Date.now())
   },
 })
 
@@ -366,7 +370,9 @@ export const approve = mutation({
     )
 
     const approvedAt = Date.now()
-    await ctx.db.patch(args.id, { status: 'approved', approvedAt })
+    // Value is fixed by when the approved submission was made (late decay).
+    const awardedAmount = milestoneValueAt(milestone, milestone.lastSubmittedAt ?? approvedAt)
+    await ctx.db.patch(args.id, { status: 'approved', approvedAt, awardedAmount })
 
     await ctx.db.insert('milestoneEvents', {
       milestoneId: args.id,
@@ -469,6 +475,9 @@ export const submit = mutation({
     }
     if (milestone.status !== 'waiting' && milestone.status !== 'changes_requested') {
       throw new Error('Only waiting or changes-requested milestones can be submitted')
+    }
+    if (!isUnlocked(milestone, Date.now())) {
+      throw new Error('This milestone unlocks after its workshop session')
     }
 
     // Enforce PDF-only for file uploads
